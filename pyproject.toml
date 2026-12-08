@@ -1,0 +1,28 @@
+[project]
+name = "rtheta"
+version = "0.1.0"
+description = "Polars modules"
+readme = "README.md"
+authors = [
+    { name = "Andrew Garwood", email = "andrew.garwood.949@gmail.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "polars>=2.2.0",
+    "lute",
+    "pyqi"
+]
+
+[project.scripts]
+rtheta = "rtheta:main"
+
+[build-system]
+requires = ["uv_build>=0.11.8,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.setuptools.packages.find]
+where = ["."]
+
+[tool.uv.sources]
+lute = { path = "../lute", editable = true }
+pyqi = { path = "../pyqi", editable = true }
