@@ -1,12 +1,15 @@
 """
 *`@file`* `types`
 """
+from collections.abc import Callable
 from enum import StrEnum
+from os import PathLike
 from typing import Literal, TypeAlias
 import polars as pl
 # from pyqi import BaseStrEnum, CallableRegistry
 
 ColumnName: TypeAlias = str | StrEnum
+ReadSource: TypeAlias = str | PathLike[str] | Callable[[], object]
 
 
 # can't import metaclasses directly from `\.venv\Lib\site-packages\polars\datatypes\classes.py`
