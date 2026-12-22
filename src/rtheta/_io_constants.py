@@ -6,7 +6,8 @@ import polars as pl
 
 
 EXCEL_SUFFIXES = (".xls", ".xlsx", ".xlsb", ".xlsm")
-
+EXCEL_MAX_COLUMN_INDEX = 16_384
+EXCEL_MAX_ROW_INDEX = 1_048_576
 TAB_SEPARATED = {".tsv", ".txt"}
 
 
@@ -35,4 +36,9 @@ FILE_WRITERS: dict[str, Callable[..., object]] = {
     ".jsonl": pl.DataFrame.write_ndjson,
     ".ndjson": pl.DataFrame.write_ndjson,
 }
-
+DEFAULT_HEADER_FORMAT = {
+    "bold": True,
+    "align": "center",
+    "bottom": 1,
+    "text_wrap": True,
+}

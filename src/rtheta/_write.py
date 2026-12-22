@@ -11,77 +11,26 @@ from pathlib import Path
 from re import ASCII, IGNORECASE, fullmatch
 from tempfile import TemporaryDirectory
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import (TYPE_CHECKING, Any, Literal)
 from warnings import catch_warnings, filterwarnings
 
 import polars as pl
 from xlsxwriter import Workbook
 from xlsxwriter.utility import xl_cell_to_rowcol
 
-from ._io_constants import (TAB_SEPARATED, FILE_WRITERS)
+from ._io_constants import (
+    TAB_SEPARATED, FILE_WRITERS, DEFAULT_HEADER_FORMAT,
+    EXCEL_MAX_COLUMN_INDEX, EXCEL_MAX_ROW_INDEX
+)
 
 if TYPE_CHECKING:
     from polars._typing import ColumnFormatDict
 
 
-def _validate_tablename(name: str) -> None:
-    if not name or len(name.encode("utf-16-le")) > 510:
-        raise ValueError("An Excel table name must contain 1 to 255 characters.")
-
-    # XlsxWriter does not reject every cell reference that Excel rejects.
-    is_reference = False
-    if fullmatch(r"[a-z]{1,3}[0-9]+", name, IGNORECASE | ASCII):
-        row, col = xl_cell_to_rowcol(name.upper())
-        is_reference = 0 <= row < 1_048_576 and 0 <= col < 16_384
-    elif match := fullmatch(r"R([0-9]+)?C([0-9]+)?", name, IGNORECASE | ASCII):
-        is_reference = (
-            1 <= int(match[1] or "1") <= 1_048_576
-            and 1 <= int(match[2] or "1") <= 16_384
-        )
-    if is_reference:
-        raise ValueError(f"Excel table name {name!r} cannot be a cell reference.")
-
-
-def _unique_names(
-    names: Iterable[str | None], prefix: str, start: int
-) -> Iterator[str]:
-    names = tuple(names)
-    reserved: set[str] = set()
-    for name in names:
-        if name is not None:
-            if name.casefold() in reserved:
-                raise ValueError(f"Duplicate Excel name: {name!r}.")
-            reserved.add(name.casefold())
-
-    numbers = count(start)
-    for name in names:
-        if name is None:
-            name = f"{prefix}{next(numbers)}"
-            while name.casefold() in reserved:
-                name = f"{prefix}{next(numbers)}"
-        yield name
-
-
-@contextmanager
-def _staged_path(path: Path, overwrite: bool) -> Generator[Path, None, None]:
-    if not overwrite and (path.exists() or path.is_symlink()):
-        raise FileExistsError(f"Output already exists: {path}")
-    with TemporaryDirectory(dir=path.parent) as directory:
-        staged = Path(directory) / path.name
-        yield staged
-        if overwrite:
-            staged.replace(path)
-        elif os_name == "nt":
-            staged.rename(path)
-        else:
-            # POSIX rename can overwrite an output created by another writer.
-            path.hardlink_to(staged)
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
+@dataclass(frozen=True, slots=True)
 class WriteOptions:
     """
-    `@dataclass(frozen=True, slots=True, kw_only=True)`
+    `@dataclass(frozen=True, slots=True)`
     
     Configure a reusable export without storing or modifying the DataFrame.
     """
@@ -90,6 +39,32 @@ class WriteOptions:
     tablename: str | None = None
     column_formats: Mapping[str, str] | None = None
     header_format: Mapping[str, object] | None = None
+
+    def __init__(self, 
+        sheetname: str | None = None,
+        tablename: str | None = None,
+        column_formats: Mapping[str, str] | None = None,
+        header_format: Mapping[str, object] | None = DEFAULT_HEADER_FORMAT
+    ) -> None:
+        """
+        *`@param`* `header_format` defaults to 
+        ```
+        DEFAULT_HEADER_FORMAT = {
+            "bold": True,
+            "align": "center",
+            "bottom": 1,
+            "text_wrap": True,
+        }
+        ```
+        """
+        object.__setattr__(self, "sheetname", sheetname)
+        object.__setattr__(self, "tablename", tablename)
+        object.__setattr__(
+            self, 
+            "header_format",
+            header_format
+        )
+        object.__setattr__(self, "column_formats", column_formats)
 
     def __post_init__(self) -> None:
         if self.sheetname == "":
@@ -128,12 +103,21 @@ class WriteOptions:
         if any(
             value is not None
             for value in (
-                self.sheetname, self.tablename, self.column_formats, self.header_format
+                self.sheetname, 
+                self.tablename, 
+                self.column_formats, 
+                self.header_format
             )
         ):
-            raise ValueError("Worksheet, table, and cell format settings require an .xlsx file.")
-        if suffix == ".parquet" and writer_options.get("partition_by") is not None:
-            raise ValueError("WriteOptions writes a single file; use Polars for partitioned output.")
+            raise ValueError(
+                "Worksheet, table, and cell format settings require an .xlsx file."
+            )
+        if (suffix == ".parquet" # TODO: maybe try to handle this
+            and writer_options.get("partition_by") is not None
+        ):
+            raise NotImplementedError(
+                "WriteOptions writes a single file; use Polars for partitioned output."
+                )
         if suffix in TAB_SEPARATED:
             writer_options.setdefault("separator", "\t")
 
@@ -231,3 +215,60 @@ def write(
         column_formats=column_formats,
         header_format=header_format,
     ).write(frame, destination, overwrite=overwrite, **writer_options)
+
+
+def _validate_tablename(name: str) -> None:
+    if not name or len(name.encode("utf-16-le")) > 510:
+        raise ValueError("An Excel table name must contain 1 to 255 characters.")
+
+    # XlsxWriter does not reject every cell reference that Excel rejects.
+    is_reference = False # TODO: maybe use noxl.CellAddress
+    if fullmatch(r"[a-z]{1,3}[0-9]+", name, IGNORECASE | ASCII):
+        row, col = xl_cell_to_rowcol(name.upper())
+        is_reference = 0 <= row < EXCEL_MAX_ROW_INDEX and 0 <= col < EXCEL_MAX_COLUMN_INDEX
+    elif match := fullmatch(r"R([0-9]+)?C([0-9]+)?", name, IGNORECASE | ASCII):
+        is_reference = (
+            1 <= int(match[1] or "1") <= EXCEL_MAX_ROW_INDEX
+            and 1 <= int(match[2] or "1") <= EXCEL_MAX_COLUMN_INDEX
+        )
+    if is_reference:
+        raise ValueError(f"Excel table name {name!r} cannot be a cell reference.")
+
+
+def _unique_names(
+    names: Iterable[str | None], 
+    prefix: str, 
+    start: int
+) -> Iterator[str]:
+    names = tuple(names)
+    reserved: set[str] = set()
+    for name in names:
+        if name is not None:
+            if name.casefold() in reserved:
+                raise ValueError(f"Duplicate Excel name: {name!r}.")
+            reserved.add(name.casefold())
+
+    numbers = count(start)
+    for name in names:
+        if name is None:
+            name = f"{prefix}{next(numbers)}"
+            while name.casefold() in reserved:
+                name = f"{prefix}{next(numbers)}"
+        yield name
+
+
+@contextmanager
+def _staged_path(path: Path, overwrite: bool) -> Generator[Path, None, None]:
+    if not overwrite and (path.exists() or path.is_symlink()):
+        raise FileExistsError(f"Output already exists: {path}")
+    with TemporaryDirectory(dir=path.parent) as directory:
+        staged = Path(directory) / path.name
+        yield staged
+        if overwrite:
+            staged.replace(path)
+        elif os_name == "nt":
+            staged.rename(path)
+        else:
+            # POSIX rename can overwrite an output created by another writer.
+            path.hardlink_to(staged)
+
