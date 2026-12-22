@@ -18,20 +18,10 @@ import polars as pl
 from xlsxwriter import Workbook
 from xlsxwriter.utility import xl_cell_to_rowcol
 
+from ._io_constants import (TAB_SEPARATED, FILE_WRITERS)
+
 if TYPE_CHECKING:
     from polars._typing import ColumnFormatDict
-
-
-_TAB_SEPARATED = {".tsv", ".txt"}
-_FILE_WRITERS: dict[str, Callable[..., object]] = {
-    **dict.fromkeys((".csv", ".tsv", ".txt"), pl.DataFrame.write_csv),
-    ".parquet": pl.DataFrame.write_parquet,
-    **dict.fromkeys((".arrow", ".feather", ".ipc"), pl.DataFrame.write_ipc),
-    ".avro": pl.DataFrame.write_avro,
-    ".json": pl.DataFrame.write_json,
-    ".jsonl": pl.DataFrame.write_ndjson,
-    ".ndjson": pl.DataFrame.write_ndjson,
-}
 
 
 def _validate_tablename(name: str) -> None:
@@ -90,7 +80,11 @@ def _staged_path(path: Path, overwrite: bool) -> Generator[Path, None, None]:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class WriteOptions:
-    """Configure a reusable export without storing or modifying the DataFrame."""
+    """
+    `@dataclass(frozen=True, slots=True, kw_only=True)`
+    
+    Configure a reusable export without storing or modifying the DataFrame.
+    """
 
     sheetname: str | None = None
     tablename: str | None = None
@@ -128,7 +122,7 @@ class WriteOptions:
                 path, [(frame, self)], overwrite=overwrite, **writer_options
             )
 
-        writer = _FILE_WRITERS.get(suffix)
+        writer = FILE_WRITERS.get(suffix)
         if writer is None:
             raise ValueError(f"No DataFrame writer for {path.name!r}.")
         if any(
@@ -140,7 +134,7 @@ class WriteOptions:
             raise ValueError("Worksheet, table, and cell format settings require an .xlsx file.")
         if suffix == ".parquet" and writer_options.get("partition_by") is not None:
             raise ValueError("WriteOptions writes a single file; use Polars for partitioned output.")
-        if suffix in _TAB_SEPARATED:
+        if suffix in TAB_SEPARATED:
             writer_options.setdefault("separator", "\t")
 
         with _staged_path(path, overwrite) as staged:

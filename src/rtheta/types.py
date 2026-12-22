@@ -1,15 +1,68 @@
 """
 *`@file`* `types`
 """
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from enum import StrEnum
 from os import PathLike
-from typing import Literal, TypeAlias
+from pathlib import PurePath
+from typing import Literal, TypeAlias, TypeGuard
 import polars as pl
-# from pyqi import BaseStrEnum, CallableRegistry
+
+from ._io_constants import EXCEL_SUFFIXES
 
 ColumnName: TypeAlias = str | StrEnum
-ReadSource: TypeAlias = str | PathLike[str] | Callable[[], object]
+ExcelSheetSource: TypeAlias = tuple[
+    str | PathLike[str], 
+    str | Iterable[str]
+]
+"""
+`(filepath, sheetname(s)) := (StrPath, Arbitrary[str])`
+"""
+Array2D: TypeAlias = Sequence[Sequence[object]]
+ReadSource: TypeAlias = (
+    str 
+    | PathLike[str] 
+    | ExcelSheetSource 
+    | Array2D 
+    | Callable[[], object | pl.DataFrame | Array2D]
+)
+"""
+1. `filepath := StrPath`
+2. `(filepath, sheetname(s)) := (StrPath, Arbitrary[str])`
+3. `Array2D := Sequence[Sequence[object]]`
+4. `callable := Callable[[], object]` - expected to return `pl.DataFrame` or `Array2D`
+
+"""
+
+
+def is_excel_sheet_source(value: object) -> TypeGuard[ExcelSheetSource]:
+    return (
+        isinstance(value, tuple)
+        and len(value) == 2
+        and isinstance(value[0], (str, PathLike))
+        and PurePath(value[0]).suffix.lower() in EXCEL_SUFFIXES
+        and isinstance(value[1], Iterable)
+    )
+
+
+def is_array2d(value: object) -> TypeGuard[Array2D]:
+    return (
+        isinstance(value, Sequence)
+        and not isinstance(value, (str, bytes, bytearray))
+        and all(
+            isinstance(row, Sequence) and not isinstance(row, (str, bytes, bytearray))
+            for row in value
+        )
+    )
+
+
+def is_read_source(value: object) -> TypeGuard[ReadSource]:
+    return (
+        isinstance(value, (str, PathLike))
+        or callable(value)
+        or is_excel_sheet_source(value)
+        or is_array2d(value)
+    )
 
 
 # can't import metaclasses directly from `\.venv\Lib\site-packages\polars\datatypes\classes.py`
