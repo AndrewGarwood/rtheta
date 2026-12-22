@@ -205,7 +205,8 @@ def write(
     header_format: Mapping[str, object] | None = None,
     **writer_options: Any,
 ) -> Path:
-    """Write one DataFrame by destination suffix and return its path.
+    """
+    Write one DataFrame by destination suffix and return its path.
 
     Extra keyword arguments are passed to the selected writer.
     """
@@ -215,6 +216,34 @@ def write(
         column_formats=column_formats,
         header_format=header_format,
     ).write(frame, destination, overwrite=overwrite, **writer_options)
+
+
+
+def write_workbook(
+    destination: str | PathLike[str],
+    sheets: Iterable[tuple[pl.DataFrame, WriteOptions]],
+    /,
+    *,
+    overwrite: bool = False,
+    remove_timezone: bool=True,
+    strings_to_formulas: bool=False,
+    nan_inf_to_errors: bool=True,
+    use_zip64: bool=False,
+    **writer_options: Any,
+) -> Path:
+    """
+    Write one structured table per worksheet, in the supplied order.
+    """
+    return WriteOptions.write_workbook(
+        destination, 
+        sheets, 
+        overwrite=overwrite, 
+        remove_timezone=remove_timezone, 
+        strings_to_formulas=strings_to_formulas, 
+        nan_inf_to_errors=nan_inf_to_errors, 
+        use_zip64=use_zip64, 
+        **writer_options
+    )
 
 
 def _validate_tablename(name: str) -> None:
